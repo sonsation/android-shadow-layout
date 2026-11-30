@@ -6,6 +6,8 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Rect
 import android.view.LayoutInflater
 import com.sonsation.library.ShadowLayout
 import com.sonsation.library.model.StrokeType
@@ -506,5 +508,46 @@ class ShadowLayoutTest {
         assertEquals(0f, bounds.top, 0.01f)
         assertEquals(200f, bounds.right, 0.01f)
         assertEquals(200f, bounds.bottom, 0.01f)
+    }
+    @Test
+    fun testOutlineProviderReportsRoundRect() {
+        val layout = ShadowLayout(context)
+        layout.build { radius { updateRadius(20f) } }
+        layout.layout(0, 0, 200, 100)
+
+        val outline = Outline()
+        layout.outlineProvider.getOutline(layout, outline)
+
+        val bounds = Rect()
+        assertTrue(outline.getRect(bounds))
+        assertEquals(Rect(0, 0, 200, 100), bounds)
+        assertEquals(20f, outline.radius, 0.01f)
+    }
+
+    @Test
+    fun testOutlineProviderWithoutRadiusIsRect() {
+        val layout = ShadowLayout(context)
+        layout.layout(0, 0, 200, 100)
+
+        val outline = Outline()
+        layout.outlineProvider.getOutline(layout, outline)
+
+        val bounds = Rect()
+        assertTrue(outline.getRect(bounds))
+        assertEquals(Rect(0, 0, 200, 100), bounds)
+        assertEquals(0f, outline.radius, 0.01f)
+    }
+
+    @Test
+    fun testOutlineProviderUsesPathForMixedCorners() {
+        val layout = ShadowLayout(context)
+        layout.build { radius { updateRadius(10f, 20f, 0f, 0f) } }
+        layout.layout(0, 0, 200, 100)
+
+        val outline = Outline()
+        layout.outlineProvider.getOutline(layout, outline)
+
+        assertFalse(outline.isEmpty)
+        assertFalse(outline.getRect(Rect()))
     }
 }

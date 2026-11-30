@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.*
 import android.os.Build
 import android.util.AttributeSet
+import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import com.sonsation.library.effet.*
 import com.sonsation.library.model.Padding
@@ -73,6 +75,69 @@ class ShadowLayout : FrameLayout {
 
     private val targetRect by lazy {
         RectF()
+    }
+
+    private val viewOutlineRect by lazy {
+        RectF()
+    }
+
+    private val viewOutlinePath by lazy {
+        Path()
+    }
+
+    /**
+     * Reports the background shape - the same one [clipOutLine] clips to - so a parent or the
+     * platform reading [getOutlineProvider] sees the rounded shape instead of the empty outline
+     * [ViewOutlineProvider.BACKGROUND] gives for a view with no background drawable.
+     *
+     * Built from the current size and radius rather than backgroundPath, which is only rebuilt
+     * on the next draw and may still be stale (or empty) when the outline is asked for.
+     */
+    private val shapeOutlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            val width = view.width.toFloat()
+            val height = view.height.toFloat()
+            val radius = this@ShadowLayout.radius
+
+            if (width <= 0f || height <= 0f) {
+                outline.setEmpty()
+                return
+            }
+
+            if (radius?.isEnable != true) {
+                outline.setRect(0, 0, view.width, view.height)
+                return
+            }
+
+            // A plain rounded rect is the only shape every API level can clip to, so use it
+            // whenever the corners allow; anything else goes through a path.
+            val maxRadius = minOf(width, height) / 2f
+            val corners = radius.getRadiusArray(height)
+            val uniform = corners[0].coerceIn(0f, maxRadius)
+            val isUniform = radius.cornerSmoothing <= 0f &&
+                corners.all { it.coerceIn(0f, maxRadius) == uniform }
+
+            if (isUniform) {
+                outline.setRoundRect(0, 0, view.width, view.height, uniform)
+                return
+            }
+
+            viewOutlineRect.set(0f, 0f, width, height)
+            viewOutlinePath.addSmoothRoundRect(viewOutlineRect, radius)
+            viewOutlinePath.close()
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                outline.setPath(viewOutlinePath)
+            } else {
+                try {
+                    @Suppress("DEPRECATION")
+                    outline.setConvexPath(viewOutlinePath)
+                } catch (e: IllegalArgumentException) {
+                    // Older platforms only take convex paths; fall back to the bounds.
+                    outline.setRect(0, 0, view.width, view.height)
+                }
+            }
+        }
     }
 
     companion object {
@@ -226,6 +291,8 @@ class ShadowLayout : FrameLayout {
     }
 
     private fun init(context: Context, attributeSet: AttributeSet?, defStyle: Int) {
+
+        outlineProvider = shapeOutlineProvider
 
         if (attributeSet == null) {
             return
@@ -632,18 +699,21 @@ class ShadowLayout : FrameLayout {
     fun updateRadius(radius: Float) {
         this.radius?.updateRadius(radius)
         isPathDirty = true
+        invalidateOutline()
         invalidate()
     }
 
     fun updateRadius(topLeft: Float, topRight: Float, bottomLeft: Float, bottomRight: Float) {
         this.radius?.updateRadius(topLeft, topRight, bottomLeft, bottomRight)
         isPathDirty = true
+        invalidateOutline()
         invalidate()
     }
 
     fun updateCornerSmoothing(smoothing: Float) {
         this.radius?.cornerSmoothing = smoothing
         isPathDirty = true
+        invalidateOutline()
         invalidate()
     }
 
@@ -1007,6 +1077,7 @@ class ShadowLayout : FrameLayout {
     fun updateBackgroundRadiusHalf(enable: Boolean) {
         this.radius?.radiusHalf = enable
         isPathDirty = true
+        invalidateOutline()
         invalidate()
     }
 
@@ -1395,6 +1466,7 @@ class ShadowLayout : FrameLayout {
 
         fun commit() {
             isPathDirty = true
+            this@ShadowLayout.invalidateOutline()
             if (this@ShadowLayout.autoAdjustPadding) {
                 this@ShadowLayout.updatePadding()
             }
